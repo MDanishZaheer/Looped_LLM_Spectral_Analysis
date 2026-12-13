@@ -1,0 +1,31 @@
+{
+  "seed": 6304,
+  "max_depth": 8,
+  "precision": "auto",
+  "stages": [
+    {
+      "profile": "safety",
+      "model_variant": "base",
+      "batch_size": 32,
+      "run_id": "complete-s6304-safety-base-d8-b32"
+    },
+    {
+      "profile": "safety",
+      "model_variant": "thinking",
+      "batch_size": 32,
+      "run_id": "complete-s6304-safety-thinking-d8-b32"
+    },
+    {
+      "profile": "pilot",
+      "model_variant": "base",
+      "batch_size": 8,
+      "run_id": "complete-s6304-pilot-base-d8-b8"
+    },
+    {
+      "profile": "pilot",
+      "model_variant": "thinking",
+      "batch_size": 8,
+      "run_id": "complete-s6304-pilot-thinking-d8-b8"
+    }
+  ]
+}

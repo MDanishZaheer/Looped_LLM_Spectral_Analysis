@@ -1,0 +1,31 @@
+{
+  "version": "v4",
+  "seed": 6304,
+  "precision": "bf16",
+  "spectral_precision": "fp32",
+  "depths": [1, 2, 3, 4, 5, 6, 7, 8],
+  "max_prompt_tokens": 128,
+  "max_new_tokens_by_variant": {
+    "base": 512,
+    "thinking": 768
+  },
+  "answer_opening_window_tokens": 32,
+  "min_visible_tokens_if_truncated": 16,
+  "checkpoint_group_size": 64,
+  "replay_batch_size": 4,
+  "eigensolve_chunk": 4,
+  "bootstrap_repeats": 400,
+  "target_peak_vram_fraction": 0.925,
+  "maximum_peak_vram_fraction": 0.95,
+  "v3_roster_sha256": "afd2f095083d3c5d75c90686020b7cc3de49a0402bfe30bf3dc55edf89fdd301",
+  "checkpoint_compatibility": {
+    "original_code": {
+      "source_sha256": "0e7101a72e0203ec979707b8a1198c5753322464c1af6389ab1b277b9b767043",
+      "workflow_sha256": "26bfcb56b4f07ce52304bcf832d08d6f1a168d504f1e71deab5a8a3bad6ce50d"
+    },
+    "repaired_code": {
+      "source_sha256": "4df2e63b38d9ce1f16ed3b120d5806d5eeffccdcfccca63f0793ef98eceb2771",
+      "workflow_sha256": "da3af6af42305fe0a179a63de6d1536b6e9c361f2a3162390b34388534134391"
+    }
+  }
+}

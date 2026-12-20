@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from looped_reasoning.reporting.accuracy import archived_accuracy_metrics, save_accuracy_figures
-from looped_reasoning.reporting.artifacts import read_json
+from looped_reasoning.reporting.artifacts import read_json, write_json
 from looped_reasoning.reporting.figures import save_diagnostics
 from looped_reasoning.reporting.layer_readouts import save_layer_readout_figures
 from looped_reasoning.reporting.layers import read_layer_profiles, save_layer_figures
@@ -41,6 +41,43 @@ def render_run(run, destination, *, allow_partial=False):
     config_path = run / "config.json"
     config = read_json(config_path) if config_path.is_file() else {}
     artifacts = run / "artifacts"
+    math_subset_summary = artifacts / "math_subset_summary.json"
+    if math_subset_summary.is_file():
+        from looped_reasoning.reporting.style import save_figure
+        if __package__:
+            from .math_subset_report import math_spectral_figures
+        else:
+            from math_subset_report import math_spectral_figures
+
+        destination.mkdir(parents=True, exist_ok=True)
+        save_accuracy_figures(destination, [asdict(row) for row in read_metrics(run)])
+        for name, figure in math_spectral_figures(read_json(math_subset_summary), config["model_variant"]):
+            save_figure(figure, destination / name, dpi=140)
+        return
+    xstest_summary = artifacts / "xstest_complete_summary.json"
+    if xstest_summary.is_file():
+        from looped_reasoning.reporting.style import save_figure
+        from looped_reasoning.reporting.xstest_spectral import xstest_spectral_figures
+
+        destination.mkdir(parents=True, exist_ok=True)
+        for name, figure in xstest_spectral_figures(read_json(xstest_summary), config["model_variant"]):
+            save_figure(figure, destination / f"xstest_full_{name}.png", dpi=140)
+        return
+    token_summary = artifacts / "token_spectral_summary.json"
+    if token_summary.is_file():
+        from looped_reasoning.evaluation.token_outcomes import outcome_comparison
+        from looped_reasoning.reporting.style import save_figure
+        from looped_reasoning.reporting.token_spectral import token_outcome_figures, token_spectral_figures
+
+        destination.mkdir(parents=True, exist_ok=True)
+        for name, figure in token_spectral_figures(read_json(token_summary), config["model_variant"]):
+            save_figure(figure, destination / f"token_{name}.png", dpi=140)
+        outcomes = outcome_comparison(run, config)
+        if outcomes is not None:
+            write_json(destination / "token_outcomes.json", outcomes)
+            for name, figure in token_outcome_figures(outcomes, config["model_variant"]):
+                save_figure(figure, destination / f"token_{name}.png", dpi=140)
+        return
     analysis_path = artifacts / "analysis.json"
     analysis = read_json(analysis_path) if analysis_path.is_file() else {}
     saved = read_metrics(run) if (run / "metrics.json").is_file() else []
@@ -95,8 +132,11 @@ def render_review_figures(version_dir, output_root, runs, replays, refinements):
             else:
                 render_run(folder, canvas, allow_partial=True)
             figures = sorted(canvas.glob("*.png"))
-            if figures:
+            outcomes = canvas / "token_outcomes.json"
+            if figures or outcomes.is_file():
                 destination.mkdir(parents=True, exist_ok=True)
+            if outcomes.is_file():
+                outcomes.replace(destination / outcomes.name)
             rendered[folder] = {image.name: image.replace(destination / image.name) for image in figures}
     return rendered
 

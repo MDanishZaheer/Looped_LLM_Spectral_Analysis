@@ -1,0 +1,18 @@
+{
+  "models": {
+    "base": {
+      "model_id": "ByteDance/Ouro-2.6B",
+      "model_revision": "1ed04250da1a9936042725d302e81c8fa2ab5abd",
+      "physical_layers": 48,
+      "enable_thinking": false
+    },
+    "thinking": {
+      "model_id": "ByteDance/Ouro-2.6B-Thinking",
+      "model_revision": "f1edd81e7ac41355db670500ceaf204e0f73af68",
+      "physical_layers": 48,
+      "enable_thinking": true
+    }
+  },
+  "target_peak_vram_fraction": 0.90,
+  "maximum_peak_vram_fraction": 0.92
+}

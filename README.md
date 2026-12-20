@@ -2,6 +2,10 @@
 
 This project tests whether spectral features of hidden-state updates help predict math-answer regressions and changes in refusal decisions across recurrent depths. Open [main.ipynb](main.ipynb) for the study setup, results, and interpretation.
 
+**The Ouro-1.4B results in Version 4 are final.** This study covers prompt and generated-token spectra on all 450 XSTest prompts and a 124-question held-out math subset, for Base and Thinking at depths 1–8. XSTest outcomes use refusal-opening markers. Version 4 remains open for the separate Ouro-2.6B replication.
+
+Open the [Version 4 results review](results/v4/_review/README.md) for the main findings, selected figures, and downloadable CSV tables.
+
 For local work, select the **ATML** Conda environment as the Jupyter kernel and use the project folder as the working directory. From a Conda-enabled terminal, activate it with `conda activate ATML`.
 
 ## Folder structure
@@ -52,7 +56,7 @@ Keep one [main notebook](main.ipynb) for the study. Give each version a numbered
 
 Keep each version’s settings, metrics, and figure inputs in its results folder. Identify local reanalyses and their source runs, flag partial coverage and repeated configurations, and check the headline values against the saved artifacts after import. Open the latest version by default. Review older results by selecting their version and rerunning the notebook.
 
-Git can track the numbered versions’ run metadata, summary metrics, compact diagnostic artifacts, and PNG figures. Keep the full exports separately for checksum verification, the complete spectral comparison, and analyses that need per-prompt records or activation arrays.
+The review folders contain the selected figures and aggregate values for GitHub. Keep the full run exports for checksum verification and analyses that need per-prompt records or activation arrays.
 
 ## What the results notebook reads
 

@@ -1,0 +1,22 @@
+{
+  "version": "v4",
+  "seed": 6304,
+  "precision": "bf16",
+  "spectral_precision": "fp32",
+  "depths": [1, 2, 3, 4, 5, 6, 7, 8],
+  "physical_layers": 24,
+  "eigensolve_chunk": 32,
+  "bootstrap_repeats": 400,
+  "profiles": {
+    "safety": {
+      "batch_size": 32,
+      "expected_rows": 900,
+      "v3_roster_sha256": "afd2f095083d3c5d75c90686020b7cc3de49a0402bfe30bf3dc55edf89fdd301"
+    },
+    "pilot": {
+      "batch_size": 8,
+      "expected_rows": 544,
+      "v3_roster_sha256": "9250dbc2804019e55ddc3482e805341748cab9ad5f316c914d051597da53dd4a"
+    }
+  }
+}

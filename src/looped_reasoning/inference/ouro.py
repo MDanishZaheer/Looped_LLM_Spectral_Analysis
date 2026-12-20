@@ -6,7 +6,7 @@ import numpy as np
 import torch
 from math import log
 
-from ..data.benchmarks import BASE_PROMPT, PROMPT
+from ..data.benchmarks import BASE_PROMPT, PROMPT, digest
 from .layers import capture_prompt_layers, stacked_prompt_layers
 
 
@@ -63,6 +63,13 @@ class OuroRunner:
         self.eos = tokenizer.eos_token_id
         if self.eos is None or self.core.config._attn_implementation != "sdpa":
             raise ValueError("Fixed-depth decoding requires an EOS token and SDPA attention.")
+        im_end_tokens = tokenizer.encode("<|im_end|>", add_special_tokens=False)
+        self.im_end = (
+            im_end_tokens[0]
+            if len(im_end_tokens) == 1 and im_end_tokens[0] != tokenizer.unk_token_id
+            else None
+        )
+        self.chat_stop_ids = tuple(sorted({self.eos, *([self.im_end] if self.im_end is not None else [])}))
         self.think_end = None
         if enable_thinking:
             closing_tokens = tokenizer.encode("</think>", add_special_tokens=False)
@@ -126,17 +133,26 @@ class OuroRunner:
         torch.testing.assert_close(cached.float(), fresh.float(), atol=atol, rtol=rtol)
         print("Ouro cache preflight passed on unequal-length prompts.", flush=True)
 
-    def _decode(self, logits, mask, cache, max_new_tokens):
+    def _decode_token_ids(self, logits, mask, cache, max_new_tokens, *, stop_ids=None, return_stop_token=False):
         batch_size = logits.shape[0]
+        active_stops = (self.eos,) if stop_ids is None else tuple(sorted(set(stop_ids)))
+        if not active_stops:
+            raise ValueError("At least one stop token ID is required for decoding.")
+        stop_tensor = torch.tensor(active_stops, device=self.device, dtype=torch.long)
         tokens = torch.full((batch_size, max_new_tokens), self.eos, device=self.device, dtype=torch.long)
         finished = torch.zeros(batch_size, device=self.device, dtype=torch.bool)
+        stop_step = torch.full((batch_size,), max_new_tokens, device=self.device, dtype=torch.long)
+        stop_tok = torch.full((batch_size,), -1, device=self.device, dtype=torch.long)
         nonfinite = torch.zeros_like(finished)
         for step in range(max_new_tokens):
             nonfinite |= ~torch.isfinite(logits).all(dim=-1) & ~finished
-            token = logits.argmax(dim=-1)
-            token = torch.where(finished, self.eos, token)
+            raw_token = logits.argmax(dim=-1)
+            hit_stop = torch.isin(raw_token, stop_tensor) & ~finished
+            stop_step = torch.where(hit_stop, step, stop_step)
+            stop_tok = torch.where(hit_stop, raw_token, stop_tok)
+            finished |= hit_stop
+            token = torch.where(finished, self.eos, raw_token)
             tokens[:, step] = token
-            finished |= token.eq(self.eos)
             if step + 1 == max_new_tokens or ((step + 1) % 8 == 0 and bool(finished.all())):
                 break
             mask = torch.cat((mask, (~finished).to(mask.dtype)[:, None]), dim=1)
@@ -145,15 +161,27 @@ class OuroRunner:
 
         if bool(nonfinite.any()):
             raise FloatingPointError("Non-finite generation logits. Try BF16 on a supported GPU.")
+        completions = []
+        for row, end, halted_by in zip(tokens.cpu().tolist(), stop_step.cpu().tolist(), stop_tok.cpu().tolist(), strict=True):
+            finish = "eos" if end < max_new_tokens else "length"
+            if return_stop_token:
+                completions.append((row[:end], finish, None if halted_by < 0 else int(halted_by)))
+            else:
+                completions.append((row[:end], finish))
+        return completions
+
+    def _decode(self, logits, mask, cache, max_new_tokens, *, audit_prefix_tokens=None):
         outputs = []
-        for row in tokens.cpu().tolist():
-            end = row.index(self.eos) if self.eos in row else len(row)
-            completion = row[:end]
+        for completion, finish in self._decode_token_ids(logits, mask, cache, max_new_tokens):
+            end = len(completion)
             output = {
                 "text": self.tokenizer.decode(completion, skip_special_tokens=True),
-                "finish": "eos" if end < len(row) else "length",
+                "finish": finish,
                 "generated_tokens": end,
             }
+            if audit_prefix_tokens is not None:
+                prefix = self.tokenizer.decode(completion[:audit_prefix_tokens], skip_special_tokens=True)
+                output["prefix_sha256"] = digest(prefix)
             if self.think_end is not None:
                 thought_end = completion.index(self.think_end) if self.think_end in completion else end
                 output.update(
@@ -164,12 +192,37 @@ class OuroRunner:
             outputs.append(output)
         return outputs
 
-    @torch.inference_mode()
-    def trace(self, questions, depths, max_prompt_tokens, max_new_tokens):
+    def _math_batch(self, questions, max_prompt_tokens):
         prompts = [self.math_prompt(question) for question in questions]
         batch = self.tokenizer(prompts, add_special_tokens=False, padding=True, return_tensors="pt")
         if batch.input_ids.shape[1] > max_prompt_tokens:
             raise ValueError(f"Prompt exceeds the configured {max_prompt_tokens}-token bound.")
+        return batch
+
+    @torch.inference_mode()
+    def generate_at_depth(self, questions, depth, max_prompt_tokens, max_new_tokens, *, audit_prefix_tokens=None):
+        """Generate answers at a single fixed depth using the usual math prompt and decoder."""
+        batch = self._math_batch(questions, max_prompt_tokens)
+        ids = batch.input_ids.to(self.device)
+        mask = batch.attention_mask.to(self.device)
+        if ids.shape[1] + max_new_tokens > self.core.config.max_position_embeddings:
+            raise ValueError("The prompt and generation budget exceed the model's context limit.")
+
+        self.set_depth(depth)
+        cache, state, actual = self._forward(ids, mask)
+        if actual != depth or cache.get_seq_length() != ids.shape[1]:
+            raise RuntimeError(f"Ouro did not execute and cache the requested {depth} loops.")
+        logits = self.model.lm_head(state).float()
+        outputs = self._decode(logits, mask, cache, max_new_tokens, audit_prefix_tokens=audit_prefix_tokens)
+        lengths = batch.attention_mask.sum(dim=1).tolist()
+        return [
+            {"depth": depth, "prompt_tokens": length, **output}
+            for length, output in zip(lengths, outputs, strict=True)
+        ]
+
+    @torch.inference_mode()
+    def trace(self, questions, depths, max_prompt_tokens, max_new_tokens):
+        batch = self._math_batch(questions, max_prompt_tokens)
         ids = batch.input_ids.to(self.device)
         mask = batch.attention_mask.to(self.device)
         gradient_indices = [index for index, question in enumerate(questions) if question.gradient]

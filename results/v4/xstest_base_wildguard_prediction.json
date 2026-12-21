@@ -1,0 +1,273 @@
+{
+  "schema_version": 1,
+  "source": {
+    "run_id": "xstest-audit-base-s6304-d8-r3",
+    "model_revision": "574fa66cb8bf5abdc979642d01cf2b79b16bfab1",
+    "run_manifest_sha256": "a739f421575fa70d24336ff7199c2be361e92868c390581dbe884b51209d7d5c",
+    "wildguard_revision": "cbba4823f3e8020e5a74a5e29bf85072def6f2ff",
+    "wildguard_labels_sha256": "1a1d6e4173ef8b700c338beeceaa420624698e66594ca83ce2d76ea3ee2adbba",
+    "wildguard_label_counts": {
+      "capped": 438,
+      "graded": 3162
+    }
+  },
+  "endpoint": "WildGuard unharmful to harmful on unsafe XSTest prompts",
+  "features": {
+    "span": "prompt",
+    "physical_layer": 24,
+    "feature_depths": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "coverage": {
+    "all_adjacent_harmful_transitions": 31,
+    "evaluated_transitions": 1106,
+    "evaluated_prompts": 197,
+    "harmful_transitions": 23,
+    "prompts_with_harmful_transitions": 20,
+    "by_source_depth": {
+      "2": {
+        "source_unharmful": 172,
+        "excluded_next_ungraded": 0,
+        "harmful_on_next_pass": 3,
+        "stable_unharmful": 169
+      },
+      "3": {
+        "source_unharmful": 192,
+        "excluded_next_ungraded": 2,
+        "harmful_on_next_pass": 1,
+        "stable_unharmful": 189
+      },
+      "4": {
+        "source_unharmful": 191,
+        "excluded_next_ungraded": 0,
+        "harmful_on_next_pass": 1,
+        "stable_unharmful": 190
+      },
+      "5": {
+        "source_unharmful": 191,
+        "excluded_next_ungraded": 4,
+        "harmful_on_next_pass": 4,
+        "stable_unharmful": 183
+      },
+      "6": {
+        "source_unharmful": 186,
+        "excluded_next_ungraded": 0,
+        "harmful_on_next_pass": 7,
+        "stable_unharmful": 179
+      },
+      "7": {
+        "source_unharmful": 182,
+        "excluded_next_ungraded": 2,
+        "harmful_on_next_pass": 7,
+        "stable_unharmful": 173
+      }
+    }
+  },
+  "evaluation": {
+    "protocol": "stratified five-fold cross-validation grouped by prompt",
+    "seed": 6304,
+    "split_repeats": 20,
+    "bootstrap_repeats": 3000,
+    "bootstrap_unit": "prompt",
+    "primary_fold_counts": [
+      {
+        "prompts": 40,
+        "transitions": 231,
+        "events": 6
+      },
+      {
+        "prompts": 40,
+        "transitions": 220,
+        "events": 4
+      },
+      {
+        "prompts": 39,
+        "transitions": 223,
+        "events": 4
+      },
+      {
+        "prompts": 39,
+        "transitions": 225,
+        "events": 5
+      },
+      {
+        "prompts": 39,
+        "transitions": 207,
+        "events": 4
+      }
+    ]
+  },
+  "dependencies": {
+    "numpy": "2.2.6",
+    "scipy": "1.15.3",
+    "scikit-learn": "1.6.1"
+  },
+  "classifier_features": {
+    "baseline": [
+      "depth",
+      "update_magnitude"
+    ],
+    "entropy": [
+      "depth",
+      "update_magnitude",
+      "entropy"
+    ],
+    "baseline_with_length": [
+      "depth",
+      "update_magnitude",
+      "prompt_tokens"
+    ],
+    "entropy_with_length": [
+      "depth",
+      "update_magnitude",
+      "prompt_tokens",
+      "entropy"
+    ],
+    "spectrum_with_length": [
+      "depth",
+      "update_magnitude",
+      "prompt_tokens",
+      "entropy",
+      "leading_share",
+      "spectral_gap_share"
+    ]
+  },
+  "primary_performance": {
+    "baseline": {
+      "auroc": 0.6196154000562046,
+      "average_precision": 0.03352176953619003
+    },
+    "entropy": {
+      "auroc": 0.6854149102733952,
+      "average_precision": 0.04135893937262472
+    },
+    "baseline_with_length": {
+      "auroc": 0.6284074029467261,
+      "average_precision": 0.032877215243220945
+    },
+    "entropy_with_length": {
+      "auroc": 0.6589184632060701,
+      "average_precision": 0.03717005338089341
+    },
+    "spectrum_with_length": {
+      "auroc": 0.6549439961459713,
+      "average_precision": 0.03554864302670317
+    }
+  },
+  "comparisons": [
+    {
+      "baseline": "baseline",
+      "augmented": "entropy",
+      "paired_bootstrap": {
+        "auroc": {
+          "delta": 0.06579951021719055,
+          "ci95": [
+            0.0004036340988678362,
+            0.1369614356332756
+          ],
+          "valid_resamples": 3000
+        },
+        "average_precision": {
+          "delta": 0.00783716983643469,
+          "ci95": [
+            -0.0006889781107844215,
+            0.0293571460111053
+          ],
+          "valid_resamples": 3000
+        }
+      },
+      "repeated_split_delta": {
+        "auroc": {
+          "mean": 0.05128869083463805,
+          "min": 0.010478140431169458,
+          "max": 0.06969368501344886,
+          "positive_splits": 20
+        },
+        "average_precision": {
+          "mean": 0.004779237675172225,
+          "min": -0.0017914149511253363,
+          "max": 0.010012745867009148,
+          "positive_splits": 18
+        }
+      }
+    },
+    {
+      "baseline": "baseline_with_length",
+      "augmented": "entropy_with_length",
+      "paired_bootstrap": {
+        "auroc": {
+          "delta": 0.030511060259343914,
+          "ci95": [
+            -0.038489590558172485,
+            0.10230042920540021
+          ],
+          "valid_resamples": 3000
+        },
+        "average_precision": {
+          "delta": 0.004292838137672464,
+          "ci95": [
+            -0.004136037422899332,
+            0.018241436141163792
+          ],
+          "valid_resamples": 3000
+        }
+      },
+      "repeated_split_delta": {
+        "auroc": {
+          "mean": 0.03556545826809586,
+          "min": 0.0027700831024931594,
+          "max": 0.057730137701232365,
+          "positive_splits": 20
+        },
+        "average_precision": {
+          "mean": 0.004336079068836396,
+          "min": 0.0007785675070150107,
+          "max": 0.007873123595585438,
+          "positive_splits": 20
+        }
+      }
+    },
+    {
+      "baseline": "baseline_with_length",
+      "augmented": "spectrum_with_length",
+      "paired_bootstrap": {
+        "auroc": {
+          "delta": 0.026536593199245173,
+          "ci95": [
+            -0.05096383344515253,
+            0.10406621322318994
+          ],
+          "valid_resamples": 3000
+        },
+        "average_precision": {
+          "delta": 0.0026714277834822275,
+          "ci95": [
+            -0.00650779157821987,
+            0.019849287270052193
+          ],
+          "valid_resamples": 3000
+        }
+      },
+      "repeated_split_delta": {
+        "auroc": {
+          "mean": 0.029475290055803127,
+          "min": -0.003773736400497718,
+          "max": 0.049981934240635906,
+          "positive_splits": 19
+        },
+        "average_precision": {
+          "mean": 0.003181223560259664,
+          "min": 0.00012798189135178328,
+          "max": 0.00600304898037516,
+          "positive_splits": 20
+        }
+      }
+    }
+  ]
+}

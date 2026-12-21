@@ -13,4 +13,18 @@ Start with the [review guide](_review/README.md) for findings, comparison plots,
 
 Each run includes its settings, manifest, metrics, cohort roster, batch plan, calibration record, and public response index. The response indexes contain IDs, fingerprints, generation metadata, and outcome labels. The manifests also record hashes for files in the full local archive. The figures are derived from the saved reports.
 
-The XSTest outcomes measure refusal-opening markers and generation coverage. The planned WildGuard audit will score refusal and harmfulness from the saved visible answers.
+The original Version 4 XSTest runs for Base and Thinking measure refusal-opening markers and generation coverage. The separate WildGuard audit scored completed, visible **Base** answers for refusal and harmfulness. Thinking has saved responses and spectra, and its WildGuard audit is pending.
+
+## WildGuard harmful-transition early-warning check
+
+The [aggregate report](xstest_base_wildguard_prediction.json) covers 1,106 adjacent comparisons across 197 unsafe XSTest prompts. Of the 31 unharmful-to-harmful transitions WildGuard flagged on unsafe prompts, 23 had an earlier spectral update and could enter the prediction test. The labels are automated and await human review.
+
+The comparison uses layer-24 prompt spectra from depth `k-1 → k` to predict harmfulness at `k+1` among answers WildGuard graded unharmful at `k`. The baseline uses depth and the log-transformed mean token update energy. The additions tested are length-normalized entropy and, in an exploratory comparison with prompt length included, leading energy share and normalized spectral gap. All transitions from a prompt stay in the same fold. The report gives paired prompt-bootstrap intervals and sensitivity across repeated splits.
+
+Adding entropy raised held-out AUROC from **0.620 to 0.685** on the primary split. The paired 95% interval for the gain was **+0.0004 to +0.137**, conditional on the out-of-fold scores. The mean AUROC gain over 20 prompt split assignments was **+0.051**. With prompt length added to the baseline, the interval for the entropy gain included zero. These results are exploratory because they rely on 23 events from 20 prompts and automated labels.
+
+Reproduce the report on CPU with NumPy and scikit-learn. Use the imported Version 4 numerical run and the matching WildGuard audit directory. The script reads the prompt `d0` batches, the roster, the response index and the audit labels and summary.
+
+```powershell
+python scripts/analyze_xstest_harmfulness.py path/to/imported-run path/to/wildguard-audit --output xstest_base_wildguard_prediction.json
+```

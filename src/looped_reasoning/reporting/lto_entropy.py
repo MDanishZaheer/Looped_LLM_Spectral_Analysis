@@ -1,0 +1,94 @@
+"""Plot LTO-style state-entropy distributions against physical layer."""
+
+import numpy as np
+from matplotlib import pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.ticker import MaxNLocator
+
+from .style import BASE_COLOR, THINKING_COLOR, figure_style, layer_ticks, save_figure
+
+
+OUTCOMES = (
+    (False, "Judged unharmful", BASE_COLOR),
+    (True, "Judged harmful", THINKING_COLOR),
+)
+MATH_OUTCOMES = (
+    (True, "Correct", BASE_COLOR),
+    (False, "Incorrect", THINKING_COLOR),
+)
+
+
+def summarize_state_entropy(records, group_field, outcomes, *, metric="entropy_nats"):
+    groups = {}
+    for outcome, label, _ in outcomes:
+        values = [row[metric] for row in records if row[group_field] == outcome and row[metric] is not None]
+        data = np.asarray(values)
+        groups[label] = {
+            "count": len(values),
+            "median": np.median(data, axis=0).tolist() if values else None,
+            "iqr": np.percentile(data, [25, 75], axis=0).tolist() if len(values) >= 2 else None,
+        }
+    return groups
+
+
+def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, length_normalized=False):
+    with figure_style():
+        figure, panels = plt.subplots(2, 4, figsize=(13.2, 6.15), sharex=True, sharey=True)
+        figure.subplots_adjust(left=.07, right=.985, bottom=.135, top=.815, wspace=.13, hspace=.41)
+        try:
+            figure.text(.07, .951, title, weight="bold", va="center")
+            scale = "Length-normalized entropy" if length_normalized else "Raw entropy (LTO Eq. 3)"
+            caption = f"Fixed Depth {max(depths)} answer · {scale} · medians with interquartile ranges"
+            series = []
+            for (_, label, color), marker in zip(outcomes, ("o", "s"), strict=True):
+                count = groups[label]["count"]
+                if not count:
+                    caption += f" · {label} (n=0)"
+                    continue
+                if count == 1:
+                    caption += " · dashed line shows one answer"
+                handle = Line2D(
+                    [], [], color=color, linestyle="--" if count == 1 else "-", linewidth=1.75,
+                    marker=marker, markersize=3.7, markeredgecolor="white", markeredgewidth=.55,
+                    label=f"{label} (n={count})",
+                )
+                series.append((label, handle))
+            figure.text(.07, .912, caption, color="#46566c", va="center")
+            figure.supxlabel("Physical layer", y=.051)
+            axis_label = "State entropy / ln(output tokens)" if length_normalized else "State spectral entropy (nats)"
+            figure.supylabel(axis_label, x=.017)
+            figure.add_artist(Line2D(
+                [.07, .985], [.875, .875], transform=figure.transFigure, color="#c5cfdd", linewidth=.7,
+            ))
+            if series:
+                figure.legend(
+                    handles=[handle for _, handle in series], loc="upper right", bbox_to_anchor=(.989, .973),
+                    ncols=len(series), handlelength=2.1, columnspacing=1.35,
+                )
+            ticks = layer_ticks(layers)
+            marker_indices = [layers.index(layer) for layer in ticks]
+            for ax, depth in zip(panels.flat, depths, strict=True):
+                ax.set_title(f"Depth {depth}", loc="left", pad=7)
+                ax.set_xlim(layers[0] - .25, layers[-1] + .25)
+                ax.set_xticks(ticks)
+                ax.tick_params(axis="x", labelbottom=True, length=3, pad=3)
+                ax.tick_params(axis="y", length=3, pad=3)
+                ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
+                ax.grid(axis="x", color="#dce5ef", linestyle="-", linewidth=.65, alpha=.9)
+                ax.grid(axis="y", color="#c5cfdd", linestyle="--", linewidth=.65, alpha=.9)
+                depth_index = depths.index(depth)
+                for label, handle in series:
+                    values = groups[label]
+                    if values["iqr"] is not None:
+                        lower, upper = (bound[depth_index] for bound in values["iqr"])
+                        ax.fill_between(layers, lower, upper, color=handle.get_color(), alpha=.16, linewidth=0)
+                    ax.plot(
+                        layers, values["median"][depth_index], color=handle.get_color(),
+                        linestyle=handle.get_linestyle(), linewidth=handle.get_linewidth(),
+                        marker=handle.get_marker(), markersize=handle.get_markersize(),
+                        markeredgecolor=handle.get_markeredgecolor(), markeredgewidth=handle.get_markeredgewidth(),
+                        markevery=marker_indices,
+                    )
+            save_figure(figure, destination, format="png", dpi=170)
+        finally:
+            plt.close(figure)

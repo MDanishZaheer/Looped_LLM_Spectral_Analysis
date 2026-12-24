@@ -1,4 +1,4 @@
-"""Plot LTO-style state entropy across physical layers and recurrent passes."""
+"""Plot state entropy across physical layers and recurrent passes."""
 
 import numpy as np
 from matplotlib import pyplot as plt
@@ -37,8 +37,8 @@ def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
     exit_layer = max(report["layers"])
     exit_index = report["layers"].index(exit_layer)
     scales = (
-        ("cohorts", "Raw entropy (LTO Eq. 3)", "State spectral entropy (nats)"),
-        ("length_normalized_cohorts", "Length-normalized entropy", "State entropy / ln(output tokens)"),
+        ("cohorts", "Raw entropy", "Spectral entropy (nats)"),
+        ("length_normalized_cohorts", "Length-normalized entropy", "Normalized spectral entropy"),
     )
     rows = len(cohorts)
     with figure_style():
@@ -51,10 +51,10 @@ def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
             figure.text(.084, 1 - .24 / figure.get_figheight(), f"{title} · Loop-exit entropy", weight="bold", va="top")
             figure.text(
                 .084, 1 - .49 / figure.get_figheight(),
-                f"Layer {exit_layer} after shared RMSNorm · fixed depth-{report['answer_depth']} answer · medians and interquartile ranges",
+                f"Layer {exit_layer} · Median and interquartile range",
                 color="#46566c", va="top",
             )
-            figure.supxlabel("Loop depth (recurrent pass)", y=.13 / figure.get_figheight())
+            figure.supxlabel("Loop depth", y=.13 / figure.get_figheight())
             for (cohort, cohort_label), row in zip(cohorts, panels, strict=True):
                 for (key, scale, ylabel), axis in zip(scales, row, strict=True):
                     axis.set_title(f"{cohort_label} · {scale}" if cohort_label else scale, loc="left", pad=7)
@@ -93,16 +93,13 @@ def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, 
         figure.subplots_adjust(left=.07, right=.985, bottom=.135, top=.815, wspace=.13, hspace=.41)
         try:
             figure.text(.07, .951, title, weight="bold", va="center")
-            scale = "Length-normalized entropy" if length_normalized else "Raw entropy (LTO Eq. 3)"
-            caption = f"Fixed Depth {max(depths)} answer · {scale} · medians with interquartile ranges"
+            caption = "Median and interquartile range"
             series = []
             for (_, label, color), marker in zip(outcomes, ("o", "s"), strict=True):
                 count = groups[label]["count"]
                 if not count:
                     caption += f" · {label} (n=0)"
                     continue
-                if count == 1:
-                    caption += " · dashed line shows one answer"
                 handle = Line2D(
                     [], [], color=color, linestyle="--" if count == 1 else "-", linewidth=1.75,
                     marker=marker, markersize=3.7, markeredgecolor="white", markeredgewidth=.55,
@@ -111,7 +108,7 @@ def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, 
                 series.append((label, handle))
             figure.text(.07, .912, caption, color="#46566c", va="center")
             figure.supxlabel("Physical layer", y=.051)
-            axis_label = "State entropy / ln(output tokens)" if length_normalized else "State spectral entropy (nats)"
+            axis_label = "Normalized spectral entropy" if length_normalized else "Spectral entropy (nats)"
             figure.supylabel(axis_label, x=.017)
             figure.add_artist(Line2D(
                 [.07, .985], [.875, .875], transform=figure.transFigure, color="#c5cfdd", linewidth=.7,

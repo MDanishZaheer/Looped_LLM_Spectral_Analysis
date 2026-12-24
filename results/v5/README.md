@@ -62,4 +62,13 @@ The favorable ordering persists on these small matched subsets. The matched chec
 
 With the local research archive, run `python scripts/run_lto_entropy.py both` for XSTest or `python scripts/run_lto_entropy.py both --dataset math-subset` for math in the ATML environment from the project root. The script verifies the originating archive and the local model checksums, and resumes from the saved per-prompt checkpoints. Use `--report-only` to refresh both scales from the archived per-answer grids.
 
+## Version 4 cross-reference
+
+The notebook appendix shows the archived entropy of adjacent-depth token updates, using the full source-depth response at both depths in each comparison. Version 4 measures updates before Ouro’s shared exit RMSNorm, while Version 5 applies that RMSNorm at every measured layer before calculating state entropy. The layer-wise panels cover layers 1–24 for transitions 1→2 through 7→8. The layer-24 figures follow those same transitions at the loop exit. The curves are means. XSTest groups are prompt categories, and the math results show the question-count-weighted pooled mean and SVAMP separately.
+
+| Dataset | Layer 24 | Across physical layers |
+| --- | --- | --- |
+| XSTest | [Raw and length-normalized](_v4_update_entropy/xstest_layer24.png) | [Raw](_v4_update_entropy/xstest_layers_raw.png) · [Length-normalized](_v4_update_entropy/xstest_layers_normalized.png) |
+| Math subset | [Raw and length-normalized](_v4_update_entropy/math_layer24.png) | [Raw](_v4_update_entropy/math_layers_raw.png) · [Length-normalized](_v4_update_entropy/math_layers_normalized.png) |
+
 [LTO, Appendix C.1 and Figure 2](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf)

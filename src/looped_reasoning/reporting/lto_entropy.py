@@ -1,4 +1,4 @@
-"""Plot LTO-style state-entropy distributions against physical layer."""
+"""Plot LTO-style state entropy across physical layers and recurrent passes."""
 
 import numpy as np
 from matplotlib import pyplot as plt
@@ -29,6 +29,62 @@ def summarize_state_entropy(records, group_field, outcomes, *, metric="entropy_n
             "iqr": np.percentile(data, [25, 75], axis=0).tolist() if len(values) >= 2 else None,
         }
     return groups
+
+
+def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
+    """Plot the final physical layer's entropy at each recurrent depth."""
+    depths = report["depths"]
+    exit_layer = max(report["layers"])
+    exit_index = report["layers"].index(exit_layer)
+    scales = (
+        ("cohorts", "Raw entropy (LTO Eq. 3)", "State spectral entropy (nats)"),
+        ("length_normalized_cohorts", "Length-normalized entropy", "State entropy / ln(output tokens)"),
+    )
+    rows = len(cohorts)
+    with figure_style():
+        figure, panels = plt.subplots(rows, len(scales), figsize=(10.8, 1.22 + 2.65 * rows), squeeze=False)
+        try:
+            figure.subplots_adjust(
+                left=.084, right=.98, bottom=.56 / figure.get_figheight(),
+                top=1 - .92 / figure.get_figheight(), wspace=.26, hspace=.38,
+            )
+            figure.text(.084, 1 - .24 / figure.get_figheight(), f"{title} · Loop-exit entropy", weight="bold", va="top")
+            figure.text(
+                .084, 1 - .49 / figure.get_figheight(),
+                f"Layer {exit_layer} after shared RMSNorm · fixed depth-{report['answer_depth']} answer · medians and interquartile ranges",
+                color="#46566c", va="top",
+            )
+            figure.supxlabel("Loop depth (recurrent pass)", y=.13 / figure.get_figheight())
+            for (cohort, cohort_label), row in zip(cohorts, panels, strict=True):
+                for (key, scale, ylabel), axis in zip(scales, row, strict=True):
+                    axis.set_title(f"{cohort_label} · {scale}" if cohort_label else scale, loc="left", pad=7)
+                    axis.set_ylabel(ylabel)
+                    axis.set_xticks(depths)
+                    axis.set_xlim(depths[0] - .2, depths[-1] + .2)
+                    axis.yaxis.set_major_locator(MaxNLocator(nbins=5))
+                    axis.grid(axis="x", color="#dce5ef", linestyle="-", linewidth=.65)
+                    handles = []
+                    groups = report[key][cohort]
+                    for (_, label, color), marker in zip(outcomes, ("o", "s"), strict=True):
+                        group = groups[label]
+                        count = group["count"]
+                        legend = f"{label} (n={count})"
+                        if not count:
+                            handles.append(Line2D([], [], linestyle="none", label=legend))
+                            continue
+                        if group["iqr"] is not None:
+                            lower, upper = np.asarray(group["iqr"])[:, :, exit_index]
+                            axis.fill_between(depths, lower, upper, color=color, alpha=.16, linewidth=0)
+                        median = np.asarray(group["median"])[:, exit_index]
+                        line, = axis.plot(
+                            depths, median, color=color, marker=marker, markeredgecolor="white",
+                            markeredgewidth=.6, linewidth=1.75, linestyle="--" if count == 1 else "-", label=legend,
+                        )
+                        handles.append(line)
+                    axis.legend(handles=handles, loc="best")
+            save_figure(figure, destination, format="png", dpi=170)
+        finally:
+            plt.close(figure)
 
 
 def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, length_normalized=False):

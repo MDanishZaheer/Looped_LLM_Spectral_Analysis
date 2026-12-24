@@ -2,7 +2,7 @@
 
 This project tests whether spectral features of hidden-state updates help predict math-answer regressions and changes in refusal decisions across recurrent depths. Open [main.ipynb](main.ipynb) for the study setup, results, and interpretation.
 
-**Version 5 is the latest analysis.** It measures LTO token-state entropy across 24 layers and eight recurrent depths on saved Ouro-1.4B Base and Thinking answers. The results include raw and length-normalized plots, aggregate summaries, and replay settings for XSTest and the math subset. [Version 5 results](results/v5/README.md)
+**Version 5 is the latest analysis.** It measures LTO token-state entropy across 24 layers and eight recurrent depths on saved Ouro-1.4B Base and Thinking answers. The results include loop-exit and layer-wise plots on raw and length-normalized scales, aggregate summaries, and replay settings for XSTest and the math subset. [Version 5 results](results/v5/README.md)
 
 **The Ouro-1.4B results in Version 4 are final.** This study covers prompt and generated-token spectra on all 450 XSTest prompts and a 124-question held-out math subset, for Base and Thinking at depths 1–8. XSTest outcomes use refusal-opening markers. Version 4 remains open for the separate Ouro-2.6B replication.
 

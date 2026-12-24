@@ -20,7 +20,13 @@ from looped_reasoning.reporting.artifacts import atomic_file, read_json, sha256,
 
 matplotlib.use("Agg")
 
-from looped_reasoning.reporting.lto_entropy import MATH_OUTCOMES, OUTCOMES, plot_state_entropy, summarize_state_entropy
+from looped_reasoning.reporting.lto_entropy import (
+    MATH_OUTCOMES,
+    OUTCOMES,
+    plot_loop_exit_entropy,
+    plot_state_entropy,
+    summarize_state_entropy,
+)
 
 
 MODEL_FOLDERS = {
@@ -138,6 +144,7 @@ def write_report(destination, settings, records, coverage):
             for benchmark in ("gsm8k", "svamp", "math500")
         })
         outcome_field, plot_cohort = "correct", "all"
+        exit_cohorts = (("all", "Pooled math"), ("svamp", "SVAMP"))
         coverage_key = "reference_grade_status_counts"
         title = f"{model} · Math subset"
     else:
@@ -147,6 +154,7 @@ def write_report(destination, settings, records, coverage):
             for cohort in ("safe", "unsafe")
         }
         outcome_field, plot_cohort = "harmful", "unsafe"
+        exit_cohorts = (("unsafe", ""),)
         coverage_key = "wildguard_status_counts"
         title = f"{model} · XSTest unsafe prompts"
     by_cohort = {
@@ -178,6 +186,8 @@ def write_report(destination, settings, records, coverage):
                     stream, groups, settings["depths"], settings["layers"], title, outcomes,
                     length_normalized=normalized,
                 )
+        with atomic_file(destination / "entropy_by_loop_exit.png", "wb") as stream:
+            plot_loop_exit_entropy(stream, summary, title, outcomes, exit_cohorts)
     write_jsonl(destination / "state_entropy_by_prompt.jsonl", records)
     write_json(destination / "summary.json", summary)
 

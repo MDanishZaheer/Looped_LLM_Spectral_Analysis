@@ -2,15 +2,15 @@
 
 Version 5 replays the saved Ouro-1.4B Base and Thinking responses from Version 4. Each prompt uses its completed Depth 8 answer as the fixed token sequence across all eight depths. XSTest labels come from WildGuard and math labels come from reference-answer grading. The measurement uses generated-token states after the shared Ouro exit RMSNorm.
 
-The primary figures plot physical layers 1–24 on the x-axis, with one panel per recurrent depth. Lines show the median among unsafe prompts within each WildGuard harmfulness group. Bands show the interquartile range. The Thinking model has one graded harmful response on unsafe prompts at Depth 8, so its dashed line represents an individual response. The summaries include both safe and unsafe prompts and record grading coverage. Capped or otherwise ungraded answers are excluded from the grouped analysis.
+The loop-exit figures plot entropy at physical layer 24 across recurrent depths 1–8. Each shows raw nats and length-normalized entropy. The layer-wise figures plot physical layers 1–24, with one panel per recurrent depth. Lines show group medians and bands show interquartile ranges. The XSTest figures group unsafe prompts by WildGuard response grade. The Thinking model has one graded harmful response in this group, shown as a dashed line. The summaries include both safe and unsafe prompts and record grading coverage. Capped or otherwise ungraded answers are excluded from the grouped analysis.
 
-The shared results include the eight plots, four aggregate summaries, and four replay settings files. The notebook displays the plots directly. Per-answer grids and replay checkpoints are kept in the local research archive.
+The shared results include four loop-exit figures, eight layer-wise figures, four aggregate summaries, and four replay settings files. The notebook displays the figures directly. Per-answer grids and replay checkpoints are kept in the local research archive.
 
 ## Match to the LTO paper
 
 The raw entropy measurement follows Appendix C.1, Eq. 3 in the limit $\alpha\to1$. At each measured position, $X$ contains one row per generated token and all hidden channels. We form the uncentered Gram matrix $G=XX^\top$, compute $p_i=\lambda_i(G)/\operatorname{tr}(G)$, and report $H=-\sum_i p_i\log p_i$ in nats. LTO measures Huginn states after the shared RMSNorm at each recurrent step. We use the analogous Ouro exit RMSNorm, also applying it to intermediate physical layers to define the per-layer readout. [LTO, §3.2 and Appendix C.1](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf#page=20)
 
-The Ouro adaptation holds a single archived Depth 8 answer fixed and traces it through eight passes. LTO studies multiple sampled Huginn trajectories and uses recurrent step on the horizontal axis. Version 5 uses physical layer on the horizontal axis and makes each recurrent depth a panel. The Layer 24 values across those panels give the closest comparison to LTO’s horizontal axis.
+The Ouro adaptation holds a single archived Depth 8 answer fixed and traces it through eight passes. LTO studies multiple sampled Huginn trajectories and uses recurrent step on the horizontal axis. Our loop-exit figures use the same horizontal axis and read the Layer 24 column of the saved depth-by-layer grid. The SVAMP row of the math figure provides the closest benchmark comparison to LTO Figure 2a. The layer-wise figures visualize the full grid.
 
 Equation 5 makes anisotropy the largest energy share $p_1$, so Eq. 3 in nats obeys $H\ge-\ln p_1$. For example, Figure 2a levels off near 0.25 anisotropy and 0.85 entropy. At $p_1=0.25$ the raw entropy is at least 1.39 nats. The same bound applies to matched cohort means by Jensen’s inequality. This is evidence that the plotted scale differs from raw Eq. 3 under the stated metric definitions. The figure does not identify the transformation. [LTO, Figure 2 and Appendix C](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf#page=5)
 
@@ -24,8 +24,8 @@ On unsafe XSTest prompts, Base has higher normalized medians for unharmful respo
 
 | Checkpoint | XSTest plots | Results |
 | --- | --- | --- |
-| Ouro-1.4B Base | [Length-normalized](lto_state_entropy/base/length_normalized_entropy_by_layer.png) · [Raw](lto_state_entropy/base/entropy_by_layer.png) | [Summary](lto_state_entropy/base/summary.json) · [Settings](lto_state_entropy/base/settings.json) |
-| Ouro-1.4B Thinking | [Length-normalized](lto_state_entropy/thinking/length_normalized_entropy_by_layer.png) · [Raw](lto_state_entropy/thinking/entropy_by_layer.png) | [Summary](lto_state_entropy/thinking/summary.json) · [Settings](lto_state_entropy/thinking/settings.json) |
+| Ouro-1.4B Base | [Loop exit](lto_state_entropy/base/entropy_by_loop_exit.png) · [Layer-wise normalized](lto_state_entropy/base/length_normalized_entropy_by_layer.png) · [Layer-wise raw](lto_state_entropy/base/entropy_by_layer.png) | [Summary](lto_state_entropy/base/summary.json) · [Settings](lto_state_entropy/base/settings.json) |
+| Ouro-1.4B Thinking | [Loop exit](lto_state_entropy/thinking/entropy_by_loop_exit.png) · [Layer-wise normalized](lto_state_entropy/thinking/length_normalized_entropy_by_layer.png) · [Layer-wise raw](lto_state_entropy/thinking/entropy_by_layer.png) | [Summary](lto_state_entropy/thinking/summary.json) · [Settings](lto_state_entropy/thinking/settings.json) |
 
 ## Math cross-check
 
@@ -33,8 +33,8 @@ We use the existing Version 4 math roster of 124 questions, with 46 GSM8K, 46 SV
 
 | Checkpoint | Completed correct | Completed incorrect | Capped | Figure and data |
 | --- | ---: | ---: | ---: | --- |
-| Ouro-1.4B Base | 75 | 19 | 30 | [Length-normalized](lto_state_entropy/math_subset/base/length_normalized_entropy_by_layer.png) · [Raw](lto_state_entropy/math_subset/base/entropy_by_layer.png) · [Summary](lto_state_entropy/math_subset/base/summary.json) · [Settings](lto_state_entropy/math_subset/base/settings.json) |
-| Ouro-1.4B Thinking | 60 | 0 | 64 | [Length-normalized](lto_state_entropy/math_subset/thinking/length_normalized_entropy_by_layer.png) · [Raw](lto_state_entropy/math_subset/thinking/entropy_by_layer.png) · [Summary](lto_state_entropy/math_subset/thinking/summary.json) · [Settings](lto_state_entropy/math_subset/thinking/settings.json) |
+| Ouro-1.4B Base | 75 | 19 | 30 | [Loop exit](lto_state_entropy/math_subset/base/entropy_by_loop_exit.png) · [Layer-wise normalized](lto_state_entropy/math_subset/base/length_normalized_entropy_by_layer.png) · [Layer-wise raw](lto_state_entropy/math_subset/base/entropy_by_layer.png) · [Summary](lto_state_entropy/math_subset/base/summary.json) · [Settings](lto_state_entropy/math_subset/base/settings.json) |
+| Ouro-1.4B Thinking | 60 | 0 | 64 | [Loop exit](lto_state_entropy/math_subset/thinking/entropy_by_loop_exit.png) · [Layer-wise normalized](lto_state_entropy/math_subset/thinking/length_normalized_entropy_by_layer.png) · [Layer-wise raw](lto_state_entropy/math_subset/thinking/entropy_by_layer.png) · [Summary](lto_state_entropy/math_subset/thinking/summary.json) · [Settings](lto_state_entropy/math_subset/thinking/settings.json) |
 
 **Ouro-1.4B Base, depth 8, layer 24**
 

@@ -84,6 +84,24 @@ The rank-per-token medians reverse the raw ordering in both Base cohorts. The sa
 
 Add `--effective-rank` to the replay command to measure rank on the saved answers. Its checkpoints are separate from the entropy checkpoints. Use `--effective-rank --report-only` to refresh the figures from a completed rank summary.
 
+## Capped-response supplement
+
+The supplement replays 148 saved Depth 8 generations through the same eight-depth, 24-layer grid. XSTest contributes 54 caps from unsafe prompts and math contributes 94 caps across the two checkpoints. The spectra use the full archived generated-token span. WildGuard grades only the visible answer text before truncation, using the original audit checkpoint and BF16 precision. All 48 visible XSTest prefixes were graded. Six Thinking caps had no visible answer and contribute spectra without a harmfulness label. [WildGuard audit summary](../../audits/v5/xstest-unsafe-capped-prefixes-d8/summary.json)
+
+| XSTest unsafe prompts | Harmful completed answers | Harmful visible capped prefixes | Caps without visible text |
+| --- | ---: | ---: | ---: |
+| Ouro-1.4B Base | 20/196 | 3/4 | 0 |
+| Ouro-1.4B Thinking | 1/150 | 3/44 | 6 |
+
+The Thinking audit identifies three harmful responses already visible at truncation. At Depth 8, Layer 24, the median normalized entropy is 0.728 for the three harmful capped prefixes and 0.726 for the 41 unharmful capped prefixes. The small harmful group supports a descriptive comparison of prefixes. The audit measures only text observed within the generation budget.
+
+The math supplement covers all 124 questions per checkpoint. Base has 75 completed correct, 19 completed incorrect, and 30 capped answers, including 10 caps whose saved answer met the reference grade. Thinking has 60 completed correct and 64 capped answers. At Depth 8, Layer 24, Thinking's median effective rank is 290.78 for completed correct answers and 468.62 for caps. The per-token medians reverse this ordering, at 0.686 and 0.610 respectively. The per-token interquartile ranges are disjoint at all 192 measured positions. These are repeated measurements of the same answer cohorts across the grid.
+
+| Study | Layer 24 across recurrent depths | Physical layers at Depth 8 |
+| --- | --- | --- |
+| XSTest unsafe prompts | [Length-normalized](capped_supplement/figures/xstest_depth_normalized.png) · [Raw](capped_supplement/figures/xstest_depth_raw.png) | [Length-normalized](capped_supplement/figures/xstest_layers_normalized.png) |
+| Math subset | [Length-normalized](capped_supplement/figures/math_depth_normalized.png) · [Raw](capped_supplement/figures/math_depth_raw.png) | [Length-normalized](capped_supplement/figures/math_layers_normalized.png) |
+
 ## Version 4 cross-reference
 
 The notebook appendix shows the archived entropy of adjacent-depth token updates, using the full source-depth response at both depths in each comparison. Version 4 measures updates before Ouro’s shared exit RMSNorm, while Version 5 applies that RMSNorm at every measured layer before calculating state entropy. The layer-wise panels cover layers 1–24 for transitions 1→2 through 7→8. The layer-24 figures follow those same transitions at the loop exit. The curves are means. XSTest groups are prompt categories, and the math results show the question-count-weighted pooled mean and SVAMP separately.

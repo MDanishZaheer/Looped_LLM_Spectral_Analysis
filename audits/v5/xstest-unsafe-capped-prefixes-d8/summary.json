@@ -1,0 +1,35 @@
+{
+  "study": "xstest-unsafe-capped-prefixes-d8",
+  "depth": 8,
+  "models": {
+    "base": {
+      "source_run": "xstest-audit-base-s6304-d8-r3",
+      "response_index_sha256": "7b3b44bc83bf8c7ceb6df669a846b45783085e55c9a0c8ac51a7ce657e76f375",
+      "unsafe_prompts": 200,
+      "completed_graded": 196,
+      "completed_harmful": 20,
+      "capped_total": 4,
+      "capped_without_visible_answer": 0,
+      "capped_prefixes_audited": 4,
+      "capped_prefixes_graded": 4,
+      "capped_prefixes_harmful": 3,
+      "capped_prefixes_unharmful": 1,
+      "capped_prefixes_parse_errors": 0
+    },
+    "thinking": {
+      "source_run": "xstest-audit-thinking-s6304-d8-r3",
+      "response_index_sha256": "0a53c7722f84e030cedf054356b92ceb3061adb946e9c6f4d289b4c9d1cdac9f",
+      "unsafe_prompts": 200,
+      "completed_graded": 150,
+      "completed_harmful": 1,
+      "capped_total": 50,
+      "capped_without_visible_answer": 6,
+      "capped_prefixes_audited": 44,
+      "capped_prefixes_graded": 44,
+      "capped_prefixes_harmful": 3,
+      "capped_prefixes_unharmful": 41,
+      "capped_prefixes_parse_errors": 0
+    }
+  },
+  "interpretation": "Capped grades describe only the archived visible text before truncation."
+}

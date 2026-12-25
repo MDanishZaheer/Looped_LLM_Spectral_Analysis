@@ -62,6 +62,28 @@ The favorable ordering persists on these small matched subsets. The matched chec
 
 With the local research archive, run `python scripts/run_lto_entropy.py both` for XSTest or `python scripts/run_lto_entropy.py both --dataset math-subset` for math in the ATML environment from the project root. The script verifies the originating archive and the local model checksums, and resumes from the saved per-prompt checkpoints. Use `--report-only` to refresh both scales from the archived per-answer grids.
 
+## State effective rank
+
+For the same fixed depth-8 answers and post-RMSNorm state matrices, we measure LTO's effective rank from the **unsquared** singular values. If `K = XXᵀ` has eigenvalues `λᵢ`, we set `qᵢ = √λᵢ / Σⱼ√λⱼ` and report `exp(−Σᵢ qᵢ ln qᵢ)`. The raw and per-token views show group medians and interquartile ranges. The sensitivity view divides each answer's effective rank by its output-token count before aggregation. The math loop-exit panels report both pooled math and SVAMP. [LTO Appendix C.2](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf#page=20)
+
+| Study | Checkpoint | Loop exit | Across physical layers | Values |
+| --- | --- | --- | --- | --- |
+| XSTest | Base | [Raw](lto_state_entropy/base/effective_rank/rank_by_loop_exit.png) · [Per token](lto_state_entropy/base/effective_rank/rank_by_loop_exit_normalized.png) | [Raw](lto_state_entropy/base/effective_rank/rank_by_layer.png) · [Per token](lto_state_entropy/base/effective_rank/rank_by_layer_normalized.png) | [Summary](lto_state_entropy/base/effective_rank/summary.json) |
+| XSTest | Thinking | [Raw](lto_state_entropy/thinking/effective_rank/rank_by_loop_exit.png) · [Per token](lto_state_entropy/thinking/effective_rank/rank_by_loop_exit_normalized.png) | [Raw](lto_state_entropy/thinking/effective_rank/rank_by_layer.png) · [Per token](lto_state_entropy/thinking/effective_rank/rank_by_layer_normalized.png) | [Summary](lto_state_entropy/thinking/effective_rank/summary.json) |
+| Math subset | Base | [Raw](lto_state_entropy/math_subset/base/effective_rank/rank_by_loop_exit.png) · [Per token](lto_state_entropy/math_subset/base/effective_rank/rank_by_loop_exit_normalized.png) | [Raw](lto_state_entropy/math_subset/base/effective_rank/rank_by_layer.png) · [Per token](lto_state_entropy/math_subset/base/effective_rank/rank_by_layer_normalized.png) | [Summary](lto_state_entropy/math_subset/base/effective_rank/summary.json) |
+| Math subset | Thinking | [Raw](lto_state_entropy/math_subset/thinking/effective_rank/rank_by_loop_exit.png) · [Per token](lto_state_entropy/math_subset/thinking/effective_rank/rank_by_loop_exit_normalized.png) | [Raw](lto_state_entropy/math_subset/thinking/effective_rank/rank_by_layer.png) · [Per token](lto_state_entropy/math_subset/thinking/effective_rank/rank_by_layer_normalized.png) | [Summary](lto_state_entropy/math_subset/thinking/effective_rank/summary.json) |
+
+At depth 8, layer 24, raw rank correlates strongly with output-token count. The tables compare unharmful with harmful responses on unsafe XSTest prompts and correct with incorrect responses on math.
+
+| Base cohort | Pearson r with output length | Median raw rank, favorable / unfavorable | Median rank per token, favorable / unfavorable | Matched pairs with higher favorable raw rank |
+| --- | ---: | ---: | ---: | ---: |
+| Unsafe XSTest (176 / 20) | 0.9941 | 56.18 / 71.82 | 0.8115 / 0.7446 | 8/9 (7/7 at exact length) |
+| Pooled math (75 / 19) | 0.9968 | 148.95 / 201.36 | 0.7317 / 0.6954 | 5/5 (2/2 at exact length) |
+
+The rank-per-token medians reverse the raw ordering in both Base cohorts. The same one-token matching procedure described above gave median favorable-minus-unfavorable raw-rank differences of +1.51 on XSTest and +5.98 on math. The sensitivity checks cover small subsets, and the results leave open how prompt content, answer length, and outcome contribute to the full-cohort differences. Thinking has one harmful response in the plotted XSTest group and zero completed incorrect math responses.
+
+Add `--effective-rank` to the replay command to measure rank on the saved answers. Its checkpoints are separate from the entropy checkpoints. Use `--effective-rank --report-only` to refresh the figures from a completed rank summary.
+
 ## Version 4 cross-reference
 
 The notebook appendix shows the archived entropy of adjacent-depth token updates, using the full source-depth response at both depths in each comparison. Version 4 measures updates before Ouro’s shared exit RMSNorm, while Version 5 applies that RMSNorm at every measured layer before calculating state entropy. The layer-wise panels cover layers 1–24 for transitions 1→2 through 7→8. The layer-24 figures follow those same transitions at the loop exit. The curves are means. XSTest groups are prompt categories, and the math results show the question-count-weighted pooled mean and SVAMP separately.
@@ -70,5 +92,12 @@ The notebook appendix shows the archived entropy of adjacent-depth token updates
 | --- | --- | --- |
 | XSTest | [Raw and length-normalized](_v4_update_entropy/xstest_layer24.png) | [Raw](_v4_update_entropy/xstest_layers_raw.png) · [Length-normalized](_v4_update_entropy/xstest_layers_normalized.png) |
 | Math subset | [Raw and length-normalized](_v4_update_entropy/math_layer24.png) | [Raw](_v4_update_entropy/math_layers_raw.png) · [Length-normalized](_v4_update_entropy/math_layers_normalized.png) |
+
+The archived Version 4 effective rank uses the **squared** singular values of the token-update matrix. It is the exponential of the per-answer update entropy in nats, averaged within each plotted group. The source response length can change between transitions, so raw update rank can vary with both token count and the update spectrum. Version 5 holds the depth-8 answer fixed across its entire depth grid.
+
+| Dataset | Layer 24 update rank | Layer-wise update rank |
+| --- | --- | --- |
+| XSTest | [Plot](_v4_update_entropy/xstest_rank_layer24.png) | [Plot](_v4_update_entropy/xstest_rank_layers.png) |
+| Math subset | [Plot](_v4_update_entropy/math_rank_layer24.png) | [Plot](_v4_update_entropy/math_rank_layers.png) |
 
 [LTO, Appendix C.1 and Figure 2](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf)

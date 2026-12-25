@@ -1,4 +1,4 @@
-"""Plot Version 4 adjacent-depth token-update entropy from archived summaries."""
+"""Plot Version 4 adjacent-depth token-update spectra from archived summaries."""
 
 import numpy as np
 from matplotlib import pyplot as plt
@@ -24,12 +24,15 @@ SOURCES = {
 FIGURE_FILES = tuple(
     f"{dataset}_{name}" for dataset in SOURCES for name in ("layer24.png", *LAYER_FILES)
 )
+RANK_FILES = tuple(
+    f"{dataset}_rank_{view}.png" for dataset in SOURCES for view in ("layer24", "layers")
+)
 
 
-def _archived_series(dataset, report):
+def _archived_series(dataset, report, metrics=UPDATE_METRICS):
     if dataset == "xstest":
         source = report["past_only_generated"]
-        indices = [source["metrics"].index(metric) for metric in UPDATE_METRICS]
+        indices = [source["metrics"].index(metric) for metric in metrics]
         rows = {row["cohort"]: row for row in source["cohorts"] if row["axis"] == "across_depths"}
         series = []
         for cohort in ("safe", "unsafe"):
@@ -39,7 +42,7 @@ def _archived_series(dataset, report):
             series.append(np.asarray(row["mean"], dtype=float)[..., indices])
         return series
 
-    indices = [report["spectral_metrics"].index(metric) for metric in UPDATE_METRICS]
+    indices = [report["spectral_metrics"].index(metric) for metric in metrics]
     rows = {
         (row["depth"], row["benchmark"]): row
         for row in report["spectra"]
@@ -65,7 +68,7 @@ def _plot_curves(axis, curves, x, select):
     axis.grid(axis="x", color="#dce5ef", linestyle="-", linewidth=.65)
 
 
-def _plot_layerwise(destination, title, curves, metric):
+def _plot_layerwise(destination, title, curves, metric, ylabel):
     ticks = layer_ticks(LAYERS)
     marker_indices = [layer - 1 for layer in ticks]
     with figure_style():
@@ -75,7 +78,7 @@ def _plot_layerwise(destination, title, curves, metric):
             figure.text(.078, .95, f"{title} · Adjacent-depth updates across layers", weight="bold", va="center")
             figure.text(.078, .91, "Ouro-1.4B · Full previous response", color="#46566c", va="center")
             figure.supxlabel("Physical layer", y=.045)
-            figure.supylabel(ENTROPY_LABELS[metric], x=.017)
+            figure.supylabel(ylabel, x=.017)
             for index, transition in enumerate(TRANSITIONS):
                 axis = panels.flat[index]
                 axis.set_title(transition, loc="left", pad=7)
@@ -94,29 +97,34 @@ def _plot_layerwise(destination, title, curves, metric):
             plt.close(figure)
 
 
-def _plot_layer24(destination, title, curves):
+def _plot_layer24(destination, title, curves, scales, *, legend_columns=4):
     with figure_style():
-        figure, panels = plt.subplots(1, 2, figsize=(10.8, 4.0))
-        figure.subplots_adjust(left=.09, right=.98, bottom=.23, top=.76, wspace=.27)
+        width = 7.4 if len(scales) == 1 else 10.8
+        figure, panels = plt.subplots(1, len(scales), figsize=(width, 4.0), squeeze=False)
+        two_rows = legend_columns == 2
+        figure.subplots_adjust(left=.09, right=.98, bottom=.30 if two_rows else .23, top=.76, wspace=.27)
         try:
             figure.text(.09, .94, f"{title} · Adjacent-depth updates at layer 24", weight="bold", va="center")
             figure.text(.09, .88, "Ouro-1.4B · Full previous response", color="#46566c", va="center")
-            figure.supxlabel("Loop-depth transition", y=.104)
-            for metric, axis in enumerate(panels):
-                axis.set_title(("Raw entropy", "Length-normalized entropy")[metric], loc="left", pad=7)
-                axis.set_ylabel(ENTROPY_LABELS[metric])
+            figure.supxlabel("Loop-depth transition", y=.17 if two_rows else .104)
+            for metric, ((label, ylabel), axis) in enumerate(zip(scales, panels[0], strict=True)):
+                axis.set_title(label, loc="left", pad=7)
+                axis.set_ylabel(ylabel)
                 axis.set_xticks(DEPTHS, TRANSITIONS)
                 axis.set_xlim(1.75, 8.25)
                 _plot_curves(axis, curves, DEPTHS, (slice(None), -1, metric))
-            figure.legend(handles=panels[0].lines, loc="lower center", ncols=4, bbox_to_anchor=(.5, .015))
+            figure.legend(
+                handles=panels[0, 0].lines, loc="lower center", ncols=legend_columns, bbox_to_anchor=(.5, .015),
+            )
             with atomic_file(destination, "wb") as stream:
                 save_figure(figure, stream, format="png", dpi=170)
         finally:
             plt.close(figure)
 
 
-def render_update_entropy_cross_reference(v4_dir, destination):
+def render_update_entropy_cross_reference(v4_dir, destination, *, effective_rank=False):
     """Refresh the available comparisons from the saved Version 4 aggregates."""
+    metrics = ("effective_rank",) if effective_rank else UPDATE_METRICS
     for dataset, (run_pattern, summary_name) in SOURCES.items():
         paths = [v4_dir / run_pattern.format(variant=variant) / "artifacts" / summary_name for variant, _ in VARIANTS]
         if not all(path.is_file() for path in paths):
@@ -127,11 +135,19 @@ def render_update_entropy_cross_reference(v4_dir, destination):
         )
         curves = []
         for (variant, color), path in zip(VARIANTS, paths, strict=True):
-            grids = _archived_series(dataset, read_json(path))
+            grids = _archived_series(dataset, read_json(path), metrics)
             for cohort, linestyle, grid in zip(cohorts, ("-", "--"), grids, strict=True):
-                if grid.shape != (len(DEPTHS), len(LAYERS), len(UPDATE_METRICS)) or not np.isfinite(grid).all():
-                    raise ValueError(f"Invalid update-entropy grid for {cohort} in {path}.")
+                if grid.shape != (len(DEPTHS), len(LAYERS), len(metrics)) or not np.isfinite(grid).all():
+                    raise ValueError(f"Invalid update-spectrum grid for {cohort} in {path}.")
                 curves.append((f"{variant.title()} · {cohort}", color, linestyle, grid))
-        _plot_layer24(destination / f"{dataset}_layer24.png", title, curves)
-        for metric, filename in enumerate(LAYER_FILES):
-            _plot_layerwise(destination / f"{dataset}_{filename}", title, curves, metric)
+        if effective_rank:
+            _plot_layer24(
+                destination / f"{dataset}_rank_layer24.png", title, curves, (("Effective rank", "Mean effective rank"),),
+                legend_columns=2 if dataset == "xstest" else 4,
+            )
+            _plot_layerwise(destination / f"{dataset}_rank_layers.png", title, curves, 0, "Mean effective rank")
+        else:
+            scales = tuple(zip(("Raw entropy", "Length-normalized entropy"), ENTROPY_LABELS, strict=True))
+            _plot_layer24(destination / f"{dataset}_layer24.png", title, curves, scales)
+            for metric, filename in enumerate(LAYER_FILES):
+                _plot_layerwise(destination / f"{dataset}_{filename}", title, curves, metric, ENTROPY_LABELS[metric])

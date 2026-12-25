@@ -25,6 +25,7 @@ from looped_reasoning.reporting.lto_entropy import (
     OUTCOMES,
     plot_loop_exit_entropy,
     plot_state_entropy,
+    render_state_rank,
     summarize_state_entropy,
 )
 
@@ -105,22 +106,23 @@ def verified_cases(responses, labels, roster, dataset):
     return cases, dict(coverage)
 
 
-def checked_entropy_grid(row, shape, source):
-    values = np.asarray(row["entropy_nats"])
+def checked_entropy_grid(row, shape, source, *, metric="entropy_nats"):
+    values = np.asarray(row[metric])
     if values.shape != shape:
-        raise ValueError(f"Expected entropy grid {shape}, got {values.shape} in {source}.")
-    if values.dtype.kind not in "fiu" or not np.isfinite(values).all() or (values < 0).any():
-        raise ValueError(f"Expected finite, non-negative entropy values in {source}.")
+        raise ValueError(f"Expected {metric} grid {shape}, got {values.shape} in {source}.")
+    lower = 1 if metric == "effective_rank" else 0
+    if values.dtype.kind not in "fiu" or not np.isfinite(values).all() or (values < lower).any():
+        raise ValueError(f"Expected finite {metric} values of at least {lower} in {source}.")
     return values
 
 
-def read_completed(path, case, shape):
+def read_completed(path, case, shape, *, metric="entropy_nats"):
     if not path.is_file():
         return None
     row = read_json(path)
     if any(row.get(key) != value for key, value in case.items()):
         raise ValueError(f"Entropy checkpoint differs from the current replay inputs: {path.name}.")
-    checked_entropy_grid(row, shape, path)
+    checked_entropy_grid(row, shape, path, metric=metric)
     return row
 
 
@@ -197,8 +199,72 @@ def result_directory(variant, dataset):
     return root / "math_subset" / variant if dataset == "math-subset" else root / variant
 
 
-def refresh_report(variant, dataset):
+def rank_cohort_summaries(settings, records, metric):
+    if settings["dataset"] == "Math subset":
+        cohorts = {"all": records, **{
+            benchmark: [row for row in records if row["benchmark"] == benchmark]
+            for benchmark in ("gsm8k", "svamp", "math500")
+        }}
+        field, outcomes = "correct", MATH_OUTCOMES
+    else:
+        cohorts = {cohort: [row for row in records if row["cohort"] == cohort] for cohort in ("safe", "unsafe")}
+        field, outcomes = "harmful", OUTCOMES
+    return {
+        cohort: summarize_state_entropy(rows, field, outcomes, metric=metric)
+        for cohort, rows in cohorts.items()
+    }
+
+
+def length_normalized_rank_cohorts(settings, records):
+    shape = (len(settings["depths"]), len(settings["layers"]))
+    normalized = []
+    for row in records:
+        values = checked_entropy_grid(row, shape, row["uid"], metric="effective_rank")
+        tokens = row["output_tokens"]
+        if type(tokens) is not int or tokens < 1 or (values > tokens + 1e-9).any():
+            raise ValueError(f"Invalid token count or effective rank for prompt {row['uid']}.")
+        normalized.append({**row, "rank_per_token": (values / tokens).tolist()})
+    return rank_cohort_summaries(settings, normalized, "rank_per_token")
+
+
+def write_rank_report(destination, settings, records, coverage):
+    summary = {
+        "version": "v5",
+        **settings,
+        "complete": len(records) == coverage["graded"],
+        "measured_answers": len(records),
+        "coverage": coverage,
+        "cohorts": rank_cohort_summaries(settings, records, "effective_rank"),
+        "length_normalization": "Per-answer effective rank divided by output-token count before cohort aggregation.",
+        "length_normalized_cohorts": length_normalized_rank_cohorts(settings, records),
+    }
+    write_jsonl(destination / "effective_rank_by_prompt.jsonl", records)
+    write_json(destination / "summary.json", summary)
+    if summary["complete"]:
+        render_state_rank(destination, summary)
+
+
+def refresh_report(variant, dataset, *, rank_only=False):
     destination = result_directory(variant, dataset)
+    if rank_only:
+        destination /= "effective_rank"
+        with writer_lock(destination / ".writer.lock") as ensure_writer:
+            report = read_json(destination / "summary.json")
+            ensure_writer()
+            if report["complete"] and "length_normalized_cohorts" not in report:
+                records = read_rows(destination / "effective_rank_by_prompt.jsonl")
+                if len({row["uid"] for row in records}) != len(records) or len(records) != report["measured_answers"]:
+                    raise ValueError(f"Expected all saved rank records in {destination}.")
+                if rank_cohort_summaries(report, records, "effective_rank") != report["cohorts"]:
+                    raise ValueError(f"Saved ranks disagree with the archived raw summary in {destination}.")
+                report["length_normalized_cohorts"] = length_normalized_rank_cohorts(report, records)
+                report["length_normalization"] = (
+                    "Per-answer effective rank divided by output-token count before cohort aggregation."
+                )
+                write_json(destination / "summary.json", report)
+            render_state_rank(destination, report)
+        print(f"{variant}: refreshed effective-rank figures from {report['measured_answers']} saved answers.", flush=True)
+        return
     with writer_lock(destination / ".writer.lock") as ensure_writer:
         settings = read_json(destination / "settings.json")
         report = read_json(destination / "summary.json")
@@ -212,9 +278,12 @@ def refresh_report(variant, dataset):
     print(f"{variant}: refreshed both entropy scales from {len(records)} saved answers.", flush=True)
 
 
-def run_variant(variant, dataset, limit):
+def run_variant(variant, dataset, limit, *, rank_only=False):
     results_root = PROJECT_ROOT / "results" / "v4"
     destination = result_directory(variant, dataset)
+    metric = "effective_rank" if rank_only else "entropy_nats"
+    if rank_only:
+        destination /= "effective_rank"
     if dataset == "math-subset":
         run_id = f"math-subset-ouro14b-{variant}-s6304-d8-r1"
         labels_path = results_root / run_id / "artifacts" / "response_index.jsonl"
@@ -258,6 +327,8 @@ def run_variant(variant, dataset, limit):
         "source_labels_sha256": sha256(labels_path),
         "source_roster_sha256": sha256(roster_path),
     }
+    if rank_only:
+        settings["metric"] = "Effective rank from the L1-normalized singular values of token states (LTO Eq. 4)"
     with writer_lock(destination / ".writer.lock") as ensure_writer:
         save_settings(destination / "settings.json", settings)
         records = []
@@ -265,20 +336,22 @@ def run_variant(variant, dataset, limit):
         for case in cases:
             checkpoint_name = case["uid"].replace("/", "-")
             path = destination / "checkpoints" / f"{checkpoint_name}.json"
-            row = read_completed(path, case, shape)
+            row = read_completed(path, case, shape, metric=metric)
             if row is None:
                 pending.append((case, path))
             else:
                 records.append(row)
         pending.sort(key=lambda entry: (entry[0]["output_tokens"], entry[0]["uid"]))
-        print(f"{variant}: {len(records)}/{len(cases)} graded answers already measured.", flush=True)
+        print(f"{variant}: {len(records)}/{len(cases)} graded answers already measured for {metric}.", flush=True)
         if pending:
-            load_and_replay(variant, config, pending[:limit], prompts, responses, records, depths, layers, ensure_writer)
-        write_report(destination, settings, sorted(records, key=lambda row: row["uid"]), coverage)
+            load_and_replay(variant, config, pending[:limit], prompts, responses, records, depths, layers,
+                            ensure_writer, metric=metric)
+        report = write_rank_report if rank_only else write_report
+        report(destination, settings, sorted(records, key=lambda row: row["uid"]), coverage)
     print(f"{variant}: {len(records)}/{len(cases)} scores saved in {destination}.", flush=True)
 
 
-def load_and_replay(variant, config, pending, prompts, responses, records, depths, layers, ensure_writer):
+def load_and_replay(variant, config, pending, prompts, responses, records, depths, layers, ensure_writer, *, metric):
     local_model = PROJECT_ROOT / "data" / "model_cache" / MODEL_FOLDERS[variant]
     for filename, expected in config["model_files_sha256"].items():
         if sha256(local_model / filename) != expected:
@@ -291,10 +364,14 @@ def load_and_replay(variant, config, pending, prompts, responses, records, depth
     )
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
+    rank_only = metric == "effective_rank"
     for index, (case, path) in enumerate(pending, start=1):
         uid = case["uid"]
-        scores = replay_state_entropy(runner, prompts[uid], responses[uid]["token_ids"], depths, len(layers))
-        record = {**case, "entropy_nats": scores.tolist()}
+        scores = replay_state_entropy(
+            runner, prompts[uid], responses[uid]["token_ids"], depths, len(layers), include_rank=rank_only,
+        )
+        values = scores[1] if rank_only else scores
+        record = {**case, metric: values.tolist()}
         ensure_writer()
         write_json(path, record)
         records.append(record)
@@ -312,7 +389,8 @@ def main():
     parser.add_argument("variant", nargs="?", choices=("base", "thinking", "both"), default="both")
     parser.add_argument("--dataset", choices=("xstest", "math-subset"), default="xstest")
     parser.add_argument("--limit", type=int, help="Limit new replays per model for a local smoke test.")
-    parser.add_argument("--report-only", action="store_true", help="Refresh figures from completed state entropy records.")
+    parser.add_argument("--report-only", action="store_true", help="Refresh figures from completed result records.")
+    parser.add_argument("--effective-rank", action="store_true", help="Replay only to save the LTO effective rank.")
     options = parser.parse_args()
     if options.limit is not None and options.limit < 1:
         parser.error("--limit must be positive.")
@@ -322,9 +400,9 @@ def main():
         parser.error("This replay requires a CUDA device.")
     for variant in MODEL_FOLDERS if options.variant == "both" else (options.variant,):
         if options.report_only:
-            refresh_report(variant, options.dataset)
+            refresh_report(variant, options.dataset, rank_only=options.effective_rank)
         else:
-            run_variant(variant, options.dataset, options.limit)
+            run_variant(variant, options.dataset, options.limit, rank_only=options.effective_rank)
             torch.cuda.empty_cache()
 
 

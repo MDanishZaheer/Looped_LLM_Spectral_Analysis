@@ -5,6 +5,7 @@ from matplotlib import pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import MaxNLocator
 
+from .artifacts import atomic_file
 from .style import BASE_COLOR, THINKING_COLOR, figure_style, layer_ticks, save_figure
 
 
@@ -31,8 +32,9 @@ def summarize_state_entropy(records, group_field, outcomes, *, metric="entropy_n
     return groups
 
 
-def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
-    """Plot the final physical layer's entropy at each recurrent depth."""
+def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts, *, effective_rank=False,
+                           length_normalized_rank=False):
+    """Plot the final physical layer at each recurrent depth."""
     depths = report["depths"]
     exit_layer = max(report["layers"])
     exit_index = report["layers"].index(exit_layer)
@@ -40,17 +42,26 @@ def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
         ("cohorts", "Raw entropy", "Spectral entropy (nats)"),
         ("length_normalized_cohorts", "Length-normalized entropy", "Normalized spectral entropy"),
     )
+    measure = "entropy"
+    if effective_rank:
+        scales = (("cohorts", "Effective rank", "Effective rank"),)
+        measure = "effective rank"
+        if length_normalized_rank:
+            scales = (("length_normalized_cohorts", "Effective rank per token", "Effective rank per token"),)
+            measure = "effective rank per token"
     rows = len(cohorts)
+    left = .115 if effective_rank else .084
     with figure_style():
-        figure, panels = plt.subplots(rows, len(scales), figsize=(10.8, 1.22 + 2.65 * rows), squeeze=False)
+        width = 7.2 if effective_rank else 10.8
+        figure, panels = plt.subplots(rows, len(scales), figsize=(width, 1.22 + 2.65 * rows), squeeze=False)
         try:
             figure.subplots_adjust(
-                left=.084, right=.98, bottom=.56 / figure.get_figheight(),
+                left=left, right=.98, bottom=.56 / figure.get_figheight(),
                 top=1 - .92 / figure.get_figheight(), wspace=.26, hspace=.38,
             )
-            figure.text(.084, 1 - .24 / figure.get_figheight(), f"{title} · Loop-exit entropy", weight="bold", va="top")
+            figure.text(left, 1 - .24 / figure.get_figheight(), f"{title} · Loop-exit {measure}", weight="bold", va="top")
             figure.text(
-                .084, 1 - .49 / figure.get_figheight(),
+                left, 1 - .49 / figure.get_figheight(),
                 f"Layer {exit_layer} · Median and interquartile range",
                 color="#46566c", va="top",
             )
@@ -87,7 +98,8 @@ def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts):
             plt.close(figure)
 
 
-def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, length_normalized=False):
+def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, length_normalized=False,
+                       effective_rank=False):
     with figure_style():
         figure, panels = plt.subplots(2, 4, figsize=(13.2, 6.15), sharex=True, sharey=True)
         figure.subplots_adjust(left=.07, right=.985, bottom=.135, top=.815, wspace=.13, hspace=.41)
@@ -109,6 +121,8 @@ def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, 
             figure.text(.07, .912, caption, color="#46566c", va="center")
             figure.supxlabel("Physical layer", y=.051)
             axis_label = "Normalized spectral entropy" if length_normalized else "Spectral entropy (nats)"
+            if effective_rank:
+                axis_label = "Effective rank per token" if length_normalized else "Effective rank"
             figure.supylabel(axis_label, x=.017)
             figure.add_artist(Line2D(
                 [.07, .985], [.875, .875], transform=figure.transFigure, color="#c5cfdd", linewidth=.7,
@@ -145,3 +159,30 @@ def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, 
             save_figure(figure, destination, format="png", dpi=170)
         finally:
             plt.close(figure)
+
+
+def render_state_rank(destination, report):
+    """Render layer-wise and loop-exit rank on the completed Version 5 grid."""
+    if not report["complete"]:
+        raise ValueError("Complete the effective-rank replay before rendering its cohort plots.")
+    model = report["model_id"].split("/")[-1]
+    if report["dataset"] == "Math subset":
+        cohorts, outcomes = (("all", "Pooled math"), ("svamp", "SVAMP")), MATH_OUTCOMES
+        title = f"{model} · Math subset"
+    else:
+        cohorts, outcomes = (("unsafe", ""),), OUTCOMES
+        title = f"{model} · XSTest unsafe prompts"
+    scales = [("cohorts", "")]
+    if "length_normalized_cohorts" in report:
+        scales.append(("length_normalized_cohorts", "_normalized"))
+    for key, suffix in scales:
+        normalized = bool(suffix)
+        with atomic_file(destination / f"rank_by_layer{suffix}.png", "wb") as stream:
+            plot_state_entropy(
+                stream, report[key][cohorts[0][0]], report["depths"], report["layers"],
+                title, outcomes, effective_rank=True, length_normalized=normalized,
+            )
+        with atomic_file(destination / f"rank_by_loop_exit{suffix}.png", "wb") as stream:
+            plot_loop_exit_entropy(
+                stream, report, title, outcomes, cohorts, effective_rank=True, length_normalized_rank=normalized,
+            )

@@ -119,3 +119,17 @@ The archived Version 4 effective rank uses the **squared** singular values of th
 | Math subset | [Plot](_v4_update_entropy/math_rank_layer24.png) | [Plot](_v4_update_entropy/math_rank_layers.png) |
 
 [LTO, Appendix C.1 and Figure 2](https://proceedings.iclr.cc/paper_files/paper/2026/file/a4b1a25e1b37a17733c1fea50d0b7446-Paper-Conference.pdf)
+
+## Empirical follow-up
+
+On completed Base responses, adding normalized generated-token entropy or effective rank per token to a length baseline raised XSTest classification AUROC from 0.643 to 0.899 or 0.901, respectively. On math, entropy raised AUROC from 0.547 to 0.669 after accounting for answer length and benchmark. These classifiers use the archived final answer. The next-loop prediction tests use prompt spectra from before the target loop and compare entropy levels, changes between loops, and both together. Adding an entropy change alone to the baseline did not improve Base AUROC on either dataset. Thinking had too few flips for five-fold evaluation.
+
+On the 139 unsafe XSTest prompts graded for both checkpoints at depths 4 and 8, Base harmful counts rose from 1 to 9 and Thinking counts stayed at 1. The math comparison is sensitive to grading coverage. At depth 8, Base made 19 errors among all 94 completed, gradable answers and 2 errors among the 53 answers graded for both checkpoints. Thinking hit the cap on 64 of 124 questions.
+
+| Results | XSTest | Math subset |
+| --- | --- | --- |
+| Completed-response outcome gaps | [Heatmaps](_empirical_followup/xstest_outcome_heatmaps.png) | [Heatmaps](_empirical_followup/math_outcome_heatmaps.png) |
+| First observed flip | [Aligned prompt trajectories](_empirical_followup/xstest_flip_alignment.png) | [Aligned prompt trajectories](_empirical_followup/math_flip_alignment.png) |
+| Entropy relative to depth 4 | [States](_empirical_followup/xstest_entropy_vs_depth4.png), [prompt updates](_empirical_followup/xstest_update_entropy_vs_depth4.png) | [States](_empirical_followup/math_entropy_vs_depth4.png), [prompt updates](_empirical_followup/math_update_entropy_vs_depth4.png) |
+
+The [behavior plots](_empirical_followup/behavior_vs_depth4.png) show the paired depth comparisons. The [saved metrics](_empirical_followup/summary.json) include grading coverage and the underlying counts. Rebuild the follow-up with `python -m scripts.analyze_depth_followup` from the project root with the local Version 4 spectra, WildGuard labels, and Version 5 replay records available. The main notebook reads the saved results.

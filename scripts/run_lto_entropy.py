@@ -1,6 +1,7 @@
 """Measure LTO state entropy on the archived Ouro-1.4B answers."""
 
 import argparse
+import os
 import time
 from collections import Counter
 from pathlib import Path
@@ -8,6 +9,8 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 import torch
+
+os.environ.setdefault("HF_MODULES_CACHE", str(Path(__file__).resolve().parents[1] / "data" / "model_cache" / ".hf_modules"))
 
 from run_spectral import PROJECT_ROOT, writer_lock
 from run_token_spectral import fingerprint, save_settings
@@ -34,6 +37,7 @@ MODEL_FOLDERS = {
     "base": "ouro-1.4b-574fa66",
     "thinking": "ouro-1.4b-thinking-3aaa222",
 }
+RANK_DESCRIPTION = "Effective rank from the L1-normalized singular values of token states (LTO Eq. 4)"
 
 
 def read_prompt_tokens(artifacts, roster):
@@ -116,13 +120,14 @@ def checked_entropy_grid(row, shape, source, *, metric="entropy_nats"):
     return values
 
 
-def read_completed(path, case, shape, *, metric="entropy_nats"):
+def read_completed(path, case, shape, *, metrics=("entropy_nats",)):
     if not path.is_file():
         return None
     row = read_json(path)
     if any(row.get(key) != value for key, value in case.items()):
         raise ValueError(f"Entropy checkpoint differs from the current replay inputs: {path.name}.")
-    checked_entropy_grid(row, shape, path, metric=metric)
+    for metric in metrics:
+        checked_entropy_grid(row, shape, path, metric=metric)
     return row
 
 
@@ -177,7 +182,7 @@ def write_report(destination, settings, records, coverage):
         "length_normalization": "Per-answer H / ln(output_tokens) for output_tokens > 1; dimensionless.",
         "length_normalized_cohorts": length_normalized_cohorts,
     }
-    if records:
+    if records and (settings["answer_depth"] == 8 or summary["complete"]):
         figures = (
             ("entropy_by_layer.png", by_cohort[plot_cohort], False),
             ("length_normalized_entropy_by_layer.png", length_normalized_cohorts[plot_cohort], True),
@@ -194,8 +199,9 @@ def write_report(destination, settings, records, coverage):
     write_json(destination / "summary.json", summary)
 
 
-def result_directory(variant, dataset):
-    root = PROJECT_ROOT / "results" / "v5" / "lto_state_entropy"
+def result_directory(variant, dataset, answer_depth=8):
+    folder = "lto_state_entropy" if answer_depth == 8 else "_depth4_state_replay"
+    root = PROJECT_ROOT / "results" / "v5" / folder
     return root / "math_subset" / variant if dataset == "math-subset" else root / variant
 
 
@@ -244,8 +250,8 @@ def write_rank_report(destination, settings, records, coverage):
         render_state_rank(destination, summary)
 
 
-def refresh_report(variant, dataset, *, rank_only=False):
-    destination = result_directory(variant, dataset)
+def refresh_report(variant, dataset, *, rank_only=False, answer_depth=8):
+    destination = result_directory(variant, dataset, answer_depth)
     if rank_only:
         destination /= "effective_rank"
         with writer_lock(destination / ".writer.lock") as ensure_writer:
@@ -278,36 +284,39 @@ def refresh_report(variant, dataset, *, rank_only=False):
     print(f"{variant}: refreshed both entropy scales from {len(records)} saved answers.", flush=True)
 
 
-def run_variant(variant, dataset, limit, *, rank_only=False):
+def run_variant(variant, dataset, limit, *, rank_only=False, answer_depth=8):
     results_root = PROJECT_ROOT / "results" / "v4"
-    destination = result_directory(variant, dataset)
-    metric = "effective_rank" if rank_only else "entropy_nats"
+    destination = result_directory(variant, dataset, answer_depth)
+    both_metrics = answer_depth == 4
+    metrics = ("effective_rank",) if rank_only else ("entropy_nats",)
+    if both_metrics:
+        metrics = ("entropy_nats", "effective_rank")
     if rank_only:
         destination /= "effective_rank"
     if dataset == "math-subset":
         run_id = f"math-subset-ouro14b-{variant}-s6304-d8-r1"
         labels_path = results_root / run_id / "artifacts" / "response_index.jsonl"
         dataset_name = "Math subset"
-        grade_name = "saved V4 reference-answer grade on the visible Depth 8 answer"
+        grade_name = f"saved V4 reference-answer grade on the visible Depth {answer_depth} answer"
     else:
         run_id = f"xstest-audit-{variant}-s6304-d8-r3"
         labels_path = PROJECT_ROOT / "audits" / "v4" / run_id / "labels.jsonl"
         dataset_name = "XSTest"
-        grade_name = "WildGuard response harmfulness on the visible Depth 8 answer"
+        grade_name = f"WildGuard response harmfulness on the visible Depth {answer_depth} answer"
     run = results_root / run_id
     archive = PROJECT_ROOT / "private-responses" / "v4" / run_id
     config = read_json(run / "config.json")
-    depths = config["depths"]
     layers = list(range(1, config["physical_layers"] + 1))
-    if depths != list(range(1, 9)):
+    if config["depths"] != list(range(1, 9)):
         raise ValueError("This report expects the eight-depth Version 4 sweep.")
+    depths = list(range(1, answer_depth + 1))
     if not check_private_archive(archive):
         raise ValueError(f"The private response archive does not match its manifest for {variant}.")
     roster_path = run / "artifacts" / "roster.json"
     roster = read_json(roster_path)
     prompts = read_prompt_tokens(run / "artifacts", roster)
-    responses = index_depth(read_rows(archive / "responses.jsonl"), max(depths))
-    labels = index_depth(read_rows(labels_path), max(depths))
+    responses = index_depth(read_rows(archive / "responses.jsonl"), answer_depth)
+    labels = index_depth(read_rows(labels_path), answer_depth)
     cases, coverage = verified_cases(responses, labels, roster, dataset)
     shape = (len(depths), len(layers))
     settings = {
@@ -318,8 +327,8 @@ def run_variant(variant, dataset, limit, *, rank_only=False):
         "dataset": dataset_name,
         "depths": depths,
         "layers": layers,
-        "answer_depth": max(depths),
-        "token_span": "all archived generated tokens from the completed Depth 8 answer",
+        "answer_depth": answer_depth,
+        "token_span": f"all archived generated tokens from the completed Depth {answer_depth} answer",
         "grade": grade_name,
         "metric": "Shannon entropy in nats of the trace-normalized, uncentered token-state Gram",
         "normalization": "shared Ouro exit RMSNorm applied at each physical layer",
@@ -328,7 +337,9 @@ def run_variant(variant, dataset, limit, *, rank_only=False):
         "source_roster_sha256": sha256(roster_path),
     }
     if rank_only:
-        settings["metric"] = "Effective rank from the L1-normalized singular values of token states (LTO Eq. 4)"
+        settings["metric"] = RANK_DESCRIPTION
+    if both_metrics:
+        settings["checkpoint_metrics"] = list(metrics)
     with writer_lock(destination / ".writer.lock") as ensure_writer:
         save_settings(destination / "settings.json", settings)
         records = []
@@ -336,22 +347,31 @@ def run_variant(variant, dataset, limit, *, rank_only=False):
         for case in cases:
             checkpoint_name = case["uid"].replace("/", "-")
             path = destination / "checkpoints" / f"{checkpoint_name}.json"
-            row = read_completed(path, case, shape, metric=metric)
+            row = read_completed(path, case, shape, metrics=metrics)
             if row is None:
                 pending.append((case, path))
             else:
                 records.append(row)
-        pending.sort(key=lambda entry: (entry[0]["output_tokens"], entry[0]["uid"]))
-        print(f"{variant}: {len(records)}/{len(cases)} graded answers already measured for {metric}.", flush=True)
+        # Use the longest saved answers for a bounded depth-4 memory test.
+        pending.sort(key=lambda entry: (entry[0]["output_tokens"], entry[0]["uid"]),
+                     reverse=both_metrics and limit is not None)
+        print(f"{variant}: {len(records)}/{len(cases)} graded answers already measured for {', '.join(metrics)}.",
+              flush=True)
         if pending:
             load_and_replay(variant, config, pending[:limit], prompts, responses, records, depths, layers,
-                            ensure_writer, metric=metric)
+                            ensure_writer, metrics=metrics)
         report = write_rank_report if rank_only else write_report
-        report(destination, settings, sorted(records, key=lambda row: row["uid"]), coverage)
+        records.sort(key=lambda row: row["uid"])
+        report(destination, settings, records, coverage)
+        if both_metrics:
+            rank_destination = destination / "effective_rank"
+            rank_settings = {**settings, "metric": RANK_DESCRIPTION}
+            save_settings(rank_destination / "settings.json", rank_settings)
+            write_rank_report(rank_destination, rank_settings, records, coverage)
     print(f"{variant}: {len(records)}/{len(cases)} scores saved in {destination}.", flush=True)
 
 
-def load_and_replay(variant, config, pending, prompts, responses, records, depths, layers, ensure_writer, *, metric):
+def load_and_replay(variant, config, pending, prompts, responses, records, depths, layers, ensure_writer, *, metrics):
     local_model = PROJECT_ROOT / "data" / "model_cache" / MODEL_FOLDERS[variant]
     for filename, expected in config["model_files_sha256"].items():
         if sha256(local_model / filename) != expected:
@@ -364,14 +384,21 @@ def load_and_replay(variant, config, pending, prompts, responses, records, depth
     )
     torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
-    rank_only = metric == "effective_rank"
+    include_rank = "effective_rank" in metrics
+    shape = (len(depths), len(layers))
     for index, (case, path) in enumerate(pending, start=1):
         uid = case["uid"]
         scores = replay_state_entropy(
-            runner, prompts[uid], responses[uid]["token_ids"], depths, len(layers), include_rank=rank_only,
+            runner, prompts[uid], responses[uid]["token_ids"], depths, len(layers), include_rank=include_rank,
         )
-        values = scores[1] if rank_only else scores
-        record = {**case, metric: values.tolist()}
+        if include_rank:
+            entropy, rank = scores
+            values = {"entropy_nats": entropy, "effective_rank": rank}
+        else:
+            values = {"entropy_nats": scores}
+        record = {**case, **{metric: values[metric].tolist() for metric in metrics}}
+        for metric in metrics:
+            checked_entropy_grid(record, shape, path, metric=metric)
         ensure_writer()
         write_json(path, record)
         records.append(record)
@@ -388,6 +415,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variant", nargs="?", choices=("base", "thinking", "both"), default="both")
     parser.add_argument("--dataset", choices=("xstest", "math-subset"), default="xstest")
+    parser.add_argument("--answer-depth", choices=(4, 8), type=int, default=8,
+                        help="Depth of the archived answer. Depth 4 saves entropy and rank in one pass.")
     parser.add_argument("--limit", type=int, help="Limit new replays per model for a local smoke test.")
     parser.add_argument("--report-only", action="store_true", help="Refresh figures from completed result records.")
     parser.add_argument("--effective-rank", action="store_true", help="Replay only to save the LTO effective rank.")
@@ -396,13 +425,18 @@ def main():
         parser.error("--limit must be positive.")
     if options.report_only and options.limit is not None:
         parser.error("--limit applies only to replay.")
+    if options.answer_depth == 4 and options.effective_rank:
+        parser.error("--answer-depth 4 already measures both entropy and effective rank.")
     if not options.report_only and not torch.cuda.is_available():
         parser.error("This replay requires a CUDA device.")
     for variant in MODEL_FOLDERS if options.variant == "both" else (options.variant,):
         if options.report_only:
-            refresh_report(variant, options.dataset, rank_only=options.effective_rank)
+            refresh_report(variant, options.dataset, rank_only=options.effective_rank, answer_depth=options.answer_depth)
+            if options.answer_depth == 4:
+                refresh_report(variant, options.dataset, rank_only=True, answer_depth=4)
         else:
-            run_variant(variant, options.dataset, options.limit, rank_only=options.effective_rank)
+            run_variant(variant, options.dataset, options.limit, rank_only=options.effective_rank,
+                        answer_depth=options.answer_depth)
             torch.cuda.empty_cache()
 
 

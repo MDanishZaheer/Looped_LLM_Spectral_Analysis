@@ -101,7 +101,10 @@ def plot_loop_exit_entropy(destination, report, title, outcomes, cohorts, *, eff
 def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, length_normalized=False,
                        effective_rank=False):
     with figure_style():
-        figure, panels = plt.subplots(2, 4, figsize=(13.2, 6.15), sharex=True, sharey=True)
+        rows = (len(depths) + 3) // 4
+        columns = min(4, len(depths))
+        height = 6.15 if rows == 2 else 3.75
+        figure, panels = plt.subplots(rows, columns, figsize=(13.2, height), sharex=True, sharey=True, squeeze=False)
         figure.subplots_adjust(left=.07, right=.985, bottom=.135, top=.815, wspace=.13, hspace=.41)
         try:
             figure.text(.07, .951, title, weight="bold", va="center")
@@ -134,7 +137,9 @@ def plot_state_entropy(destination, groups, depths, layers, title, outcomes, *, 
                 )
             ticks = layer_ticks(layers)
             marker_indices = [layers.index(layer) for layer in ticks]
-            for ax, depth in zip(panels.flat, depths, strict=True):
+            for ax in panels.ravel()[len(depths):]:
+                ax.set_visible(False)
+            for ax, depth in zip(panels.ravel()[:len(depths)], depths, strict=True):
                 ax.set_title(f"Depth {depth}", loc="left", pad=7)
                 ax.set_xlim(layers[0] - .25, layers[-1] + .25)
                 ax.set_xticks(ticks)
